@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
+import { supabase } from '../supabaseClient';
 import './AddMemberModal.css';
 
 interface AddMemberModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onRegister: (formData: FormData) => void;
+  onMemberAdded: () => void;
 }
 
-const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose, onRegister }) => {
+const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose, onMemberAdded }) => {
   const [name, setName] = useState('');
   const [mobile, setMobile] = useState('');
   const [address, setAddress] = useState('');
@@ -17,16 +18,29 @@ const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose, onRegi
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const formData = new FormData();
-    formData.append('name', name);
-    formData.append('mobile', mobile);
-    formData.append('address', address);
-    formData.append('date', date);
-    formData.append('membership', membership);
-    if (photo) formData.append('photo', photo);
-    onRegister(formData);
+    let photoUrl = '';
+    if (photo) {
+      const { data, error } = await supabase.storage
+        .from('member-photos')
+        .upload(`photos/${Date.now()}_${photo.name}`, photo);
+      if (!error && data) {
+        const { data: publicUrlData } = supabase.storage
+          .from('member-photos')
+          .getPublicUrl(data.path);
+        photoUrl = publicUrlData.publicUrl;
+      }
+    }
+    const { error } = await supabase.from('members').insert([
+      { name, mobile, address, date, membership, photo: photoUrl },
+    ]);
+    if (!error) {
+      onMemberAdded();
+      onClose();
+    } else {
+      alert('Failed to add member');
+    }
   };
 
   return (
@@ -61,4 +75,5 @@ const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose, onRegi
   );
 };
 
-export default AddMemberModal; 
+export default AddMemberModal;
+

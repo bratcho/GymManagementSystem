@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { supabase } from '../supabaseClient';
 import './Login.css';
 
 const Login: React.FC = () => {
@@ -10,42 +11,30 @@ const Login: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
-      setError('Please enter both email and password.');
+    setError('');
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) {
+      setError(error.message || 'Login failed');
       return;
     }
-    setError('');
-    try {
-      const res = await fetch('http://localhost:4000/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.message || 'Login failed');
-        return;
-      }
-      localStorage.setItem('token', data.token);
-      navigate('/dashboard');
-    } catch (err) {
-      setError('Network error. Please try again.');
-    }
+    navigate('/dashboard');
   };
 
+  const bgUrl = `${process.env.PUBLIC_URL}/login.jpg`;
+
   return (
-    <div
+    <div 
       className="login-bg"
       style={{
-        background: "url('/login.jpg') no-repeat center top fixed",
-        backgroundSize: "cover",
-        backgroundPosition: "center top",
-        minHeight: "100vh",
-        width: "100vw",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "flex-start",
-        paddingLeft: "7vw"
+        background: `linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.6)), url('${bgUrl}') no-repeat center top fixed`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center top',
+        minHeight: '100vh',
+        width: '100vw',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'flex-start',
+        paddingLeft: '7vw'
       }}
     >
       <div className="login-container">
@@ -57,6 +46,7 @@ const Login: React.FC = () => {
             value={email}
             onChange={e => setEmail(e.target.value)}
             className="login-input"
+            required
           />
           <input
             type="password"
@@ -64,13 +54,14 @@ const Login: React.FC = () => {
             value={password}
             onChange={e => setPassword(e.target.value)}
             className="login-input"
+            required
           />
-          {error && <div className="login-error">{error}</div>}
           <button type="submit" className="login-btn">Login</button>
+          {error && <div className="login-error" style={{ color: 'red' }}>{error}</div>}
         </form>
       </div>
     </div>
   );
 };
 
-export default Login; 
+export default Login;

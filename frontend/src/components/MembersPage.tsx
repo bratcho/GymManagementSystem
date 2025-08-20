@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import AddMemberModal from './AddMemberModal';
 import './MembersPage.css';
+import { supabase } from '../supabaseClient';
 
 interface Member {
   id: number;
@@ -22,29 +22,30 @@ const AddPaymentModal: React.FC<{
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState('');
   const [description, setDescription] = useState('');
+
   if (!isOpen) return null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch(`http://localhost:4000/members/${memberId}/payments`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount, date, description })
-    });
-    if (res.ok) {
+    const { error } = await supabase.from('payments').insert([
+      { member_id: memberId, amount, date, description }
+    ]);
+    if (!error) {
       onPaymentAdded();
       onClose();
     } else {
       alert('Failed to add payment');
     }
   };
+
   return (
     <div className="modal-overlay">
       <div className="modal-content" style={{ minWidth: 350, maxWidth: 400 }}>
-        <button className="modal-close" onClick={onClose}>&times;</button>
-        <h2>Add Payment</h2>
         <form onSubmit={handleSubmit}>
           <div className="form-row">
-            <input type="number" step="0.01" placeholder="Amount" value={amount} onChange={e => setAmount(e.target.value)} required />
+            <input type="number" placeholder="Amount" value={amount} onChange={e => setAmount(e.target.value)} required />
+          </div>
+          <div className="form-row">
             <input type="date" value={date} onChange={e => setDate(e.target.value)} required />
           </div>
           <div className="form-row">
@@ -63,44 +64,38 @@ const PaymentHistory: React.FC<{ memberId: number }> = ({ memberId }) => {
   const [payments, setPayments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddPayment, setShowAddPayment] = useState(false);
-  const fetchPayments = () => {
+
+  const fetchPayments = async () => {
     setLoading(true);
-    fetch(`http://localhost:4000/members/${memberId}/payments`)
-      .then(res => res.json())
-      .then(data => {
-        setPayments(data);
-        setLoading(false);
-      });
+    const { data, error } = await supabase
+      .from('payments')
+      .select('*')
+      .eq('member_id', memberId)
+      .order('date', { ascending: false });
+    if (!error) setPayments(data || []);
+    setLoading(false);
   };
+
   useEffect(() => {
     fetchPayments();
   }, [memberId]);
+
   return (
     <div style={{ marginTop: 18 }}>
-      <h3 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        Payment History
-        <button
-          className="register-btn"
-          style={{ fontSize: '0.95rem', padding: '6px 16px', marginLeft: '18px' }}
-          onClick={() => setShowAddPayment(true)}
-        >
-          Add Payment
-        </button>
-      </h3>
       {loading ? (
         <div>Loading...</div>
       ) : payments.length === 0 ? (
         <div>No payments found.</div>
       ) : (
-        <ul style={{ paddingLeft: 0, listStyle: 'none' }}>
+        <ul>
           {payments.map(payment => (
-            <li key={payment.id} style={{ marginBottom: 8, borderBottom: '1px solid #eee', paddingBottom: 4 }}>
-              <b>${payment.amount}</b> on {payment.date} <br />
-              <span style={{ color: '#888' }}>{payment.description}</span>
+            <li key={payment.id}>
+              {payment.date}: {payment.amount} ({payment.description})
             </li>
           ))}
         </ul>
       )}
+      <button onClick={() => setShowAddPayment(true)}>Add Payment</button>
       <AddPaymentModal
         isOpen={showAddPayment}
         onClose={() => setShowAddPayment(false)}
@@ -126,7 +121,7 @@ const MemberDetailsModal: React.FC<{
         <div style={{ display: 'flex', alignItems: 'center', gap: 18, marginBottom: 18 }}>
           <div style={{ width: 70, height: 70, borderRadius: '50%', overflow: 'hidden', border: '3px solid #a259ff', background: '#f7f8fa', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {member.photo ? (
-              <img src={`http://localhost:4000/uploads/${member.photo}`} alt={member.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                              <img src={member.photo} alt={member.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
               <span role="img" aria-label="avatar" style={{ fontSize: '2.5rem' }}>👤</span>
             )}
@@ -212,6 +207,65 @@ const MemberEditModal: React.FC<{
   );
 };
 
+interface AddMemberModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onRegister: (formData: FormData) => void;
+}
+
+const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose, onRegister }) => {
+  const [name, setName] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [address, setAddress] = useState('');
+  const [date, setDate] = useState('');
+  const [membership, setMembership] = useState('1 Month Membership');
+  const [photo, setPhoto] = useState<File | null>(null);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const formData = new FormData();
+    formData.append('name', name);
+    formData.append('mobile', mobile);
+    formData.append('address', address);
+    formData.append('date', date);
+    formData.append('membership', membership);
+    if (photo) formData.append('photo', photo);
+    onRegister(formData);
+  };
+
+  if (!isOpen) return null;
+  return (
+    <div className="modal-overlay">
+      <div className="modal-content" style={{ minWidth: 350, maxWidth: 500 }}>
+        <button className="modal-close" onClick={onClose}>&times;</button>
+        <h2>Add New Member</h2>
+        <form className="add-member-form" onSubmit={handleSubmit}>
+          <div className="form-row">
+            <input type="text" placeholder="Name of the Joined" value={name} onChange={e => setName(e.target.value)} required />
+            <input type="text" placeholder="Mobile No" value={mobile} onChange={e => setMobile(e.target.value)} required />
+          </div>
+          <div className="form-row">
+            <input type="text" placeholder="Address" value={address} onChange={e => setAddress(e.target.value)} required />
+            <input type="date" placeholder="dd-mm-yyyy" value={date} onChange={e => setDate(e.target.value)} required />
+          </div>
+          <div className="form-row">
+            <select value={membership} onChange={e => setMembership(e.target.value)}>
+              <option>1 Month Membership</option>
+              <option>3 Month Membership</option>
+              <option>6 Month Membership</option>
+              <option>12 Month Membership</option>
+            </select>
+            <input type="file" accept="image/*" onChange={e => setPhoto(e.target.files?.[0] || null)} />
+          </div>
+          <div className="form-row">
+            <button type="submit" className="register-btn">Register</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
 const MembersPage: React.FC = () => {
   const [members, setMembers] = useState<Member[]>([]);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -223,23 +277,32 @@ const MembersPage: React.FC = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    fetch('http://localhost:4000/members')
-      .then(res => res.json())
-      .then(data => {
-        setMembers(data);
+    const fetchMembers = async () => {
+      setLoading(true);
+      const { data, error } = await supabase.from('members').select('*');
+      if (error) {
+        alert('Failed to fetch members');
         setLoading(false);
-      });
+        return;
+      }
+      setMembers(data || []);
+      setLoading(false);
+    };
+    fetchMembers();
   }, []);
 
   const handleRegister = async (formData: FormData) => {
     try {
-      const res = await fetch('http://localhost:4000/members', {
-        method: 'POST',
-        body: formData
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        alert(data.message || 'Failed to add member');
+      const formDataObj = Object.fromEntries(formData.entries());
+      const { error } = await supabase.from('members').insert([{
+        name: formDataObj.name as string,
+        mobile: formDataObj.mobile as string,
+        address: formDataObj.address as string,
+        date: formDataObj.date as string,
+        membership: formDataObj.membership as string
+      }]);
+      if (error) {
+        alert(error.message || 'Failed to add member');
         return;
       }
       alert('Member registered successfully!');
@@ -252,13 +315,20 @@ const MembersPage: React.FC = () => {
 
   const handleEditSave = async (formData: FormData, id: number) => {
     try {
-      const res = await fetch(`http://localhost:4000/members/${id}`, {
-        method: 'PUT',
-        body: formData
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        alert(data.message || 'Failed to update member');
+      const formDataObj = Object.fromEntries(formData.entries());
+      const { error } = await supabase
+        .from('members')
+        .update({
+          name: formDataObj.name as string,
+          mobile: formDataObj.mobile as string,
+          address: formDataObj.address as string,
+          date: formDataObj.date as string,
+          membership: formDataObj.membership as string
+        })
+        .eq('id', id);
+      
+      if (error) {
+        alert(error.message || 'Failed to update member');
         return;
       }
       alert('Member updated successfully!');
@@ -272,10 +342,12 @@ const MembersPage: React.FC = () => {
   const handleDelete = async (id: number) => {
     if (!window.confirm('Are you sure you want to delete this member?')) return;
     try {
-      const res = await fetch(`http://localhost:4000/members/${id}`, {
-        method: 'DELETE'
-      });
-      if (!res.ok) {
+      const { error } = await supabase
+        .from('members')
+        .delete()
+        .eq('id', id);
+      
+      if (error) {
         alert('Failed to delete member');
         return;
       }
@@ -307,7 +379,7 @@ const MembersPage: React.FC = () => {
       <aside className="dashboard-sidebar">
         <div className="profile-section">
           <img
-            src="/gym-icon.png"
+            src={`${process.env.PUBLIC_URL}/gym-icon.png`}
             alt="gym icon"
             className="profile-img"
             style={{ 
@@ -374,7 +446,7 @@ const MembersPage: React.FC = () => {
                 <div className="member-status-dot" style={{ background: 'limegreen' }} />
                 <div className="member-photo">
                   {member.photo ? (
-                    <img src={`http://localhost:4000/uploads/${member.photo}`} alt={member.name} />
+                    <img src={member.photo} alt={member.name} />
                   ) : (
                     <span role="img" aria-label="avatar" style={{ fontSize: '2.5rem' }}>👤</span>
                   )}

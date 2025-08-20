@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './Dashboard.css';
 import AddMemberModal from './AddMemberModal';
+import { supabase } from '../supabaseClient';
 
 interface Member {
   id: number;
@@ -28,7 +29,7 @@ const MemberDetailsModal: React.FC<{
         <div style={{ display: 'flex', alignItems: 'center', gap: 18, marginBottom: 18 }}>
           <div style={{ width: 70, height: 70, borderRadius: '50%', overflow: 'hidden', border: '3px solid #a259ff', background: '#f7f8fa', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {member.photo ? (
-              <img src={`http://localhost:4000/uploads/${member.photo}`} alt={member.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <img src={member.photo} alt={member.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
               <span role="img" aria-label="avatar" style={{ fontSize: '2.5rem' }}>🧑‍💼</span>
             )}
@@ -68,7 +69,7 @@ const MembersListModal: React.FC<{
               <div key={member.id} style={{ display: 'flex', alignItems: 'center', marginBottom: 12, gap: 12, cursor: 'pointer' }} onClick={() => onMemberClick && onMemberClick(member)}>
                 <div style={{ width: 48, height: 48, borderRadius: '50%', overflow: 'hidden', border: '2px solid #a259ff', background: '#f7f8fa', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   {member.photo ? (
-                    <img src={`http://localhost:4000/uploads/${member.photo}`} alt={member.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={member.photo} alt={member.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (
                     <span role="img" aria-label="avatar" style={{ fontSize: '2rem' }}>🧑‍💼</span>
                   )}
@@ -153,6 +154,8 @@ const MemberEditModal: React.FC<{
   );
 };
 
+
+
 const Dashboard: React.FC = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showMonthlyModal, setShowMonthlyModal] = useState(false);
@@ -167,28 +170,20 @@ const Dashboard: React.FC = () => {
   const [showEditModal, setShowEditModal] = useState(false);
 
   useEffect(() => {
-    fetch('http://localhost:4000/members')
-      .then(res => res.json())
-      .then(data => setMembers(data));
-  }, []);
-
-  const handleRegister = async (formData: FormData) => {
-    try {
-      const res = await fetch('http://localhost:4000/members', {
-        method: 'POST',
-        body: formData
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        alert(data.message || 'Failed to add member');
+    const fetchMembers = async () => {
+      const { data, error } = await supabase.from('members').select('*');
+      if (error) {
+        alert('Failed to fetch members');
+        setMembers([]);
         return;
       }
-      alert('Member registered successfully!');
-      setShowAddModal(false);
-      window.location.reload();
-    } catch (err) {
-      alert('Network error. Please try again.');
-    }
+      setMembers(data || []);
+    };
+    fetchMembers();
+  }, []);
+
+  const handleRegister = () => {
+    window.location.reload();
   };
 
   const handleLogout = () => {
@@ -196,7 +191,6 @@ const Dashboard: React.FC = () => {
     navigate('/');
   };
 
-  // Filter members who joined this month
   const now = new Date();
   const monthlyMembers = members.filter(m => {
     if (!m.date) return false;
@@ -204,7 +198,6 @@ const Dashboard: React.FC = () => {
     return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
   });
 
-  // Filter members expiring within 3 days
   const expiring3Members = members.filter(m => {
     if (!m.date) return false;
     const d = new Date(m.date);
@@ -212,7 +205,6 @@ const Dashboard: React.FC = () => {
     return diff >= 0 && diff <= 3;
   });
 
-  // Filter members expiring within 4-7 days
   const expiring7Members = members.filter(m => {
     if (!m.date) return false;
     const d = new Date(m.date);
@@ -220,14 +212,12 @@ const Dashboard: React.FC = () => {
     return diff > 3 && diff <= 7;
   });
 
-  // Filter members whose membership has expired
   const expiredMembers = members.filter(m => {
     if (!m.date) return false;
     const d = new Date(m.date);
     return d.getTime() < now.getTime();
   });
 
-  // Filter inactive members (no activity in last 30 days)
   const inactiveMembers = members.filter(m => {
     if (!m.date) return false;
     const d = new Date(m.date);
@@ -235,7 +225,6 @@ const Dashboard: React.FC = () => {
     return diff > 30;
   });
 
-  // Pass this to MembersListModal
   const handleMemberClick = (member: Member) => {
     setSelectedMember(member);
     setShowDetailsModal(true);
@@ -243,13 +232,20 @@ const Dashboard: React.FC = () => {
 
   const handleEditSave = async (formData: FormData, id: number) => {
     try {
-      const res = await fetch(`http://localhost:4000/members/${id}`, {
-        method: 'PUT',
-        body: formData
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        alert(data.message || 'Failed to update member');
+      const formDataObj = Object.fromEntries(formData.entries());
+      const { error } = await supabase
+        .from('members')
+        .update({
+          name: formDataObj.name as string,
+          mobile: formDataObj.mobile as string,
+          address: formDataObj.address as string,
+          date: formDataObj.date as string,
+          membership: formDataObj.membership as string
+        })
+        .eq('id', id);
+      
+      if (error) {
+        alert(error.message || 'Failed to update member');
         return;
       }
       alert('Member updated successfully!');
@@ -263,10 +259,12 @@ const Dashboard: React.FC = () => {
   const handleDelete = async (id: number) => {
     if (!window.confirm('Are you sure you want to delete this member?')) return;
     try {
-      const res = await fetch(`http://localhost:4000/members/${id}`, {
-        method: 'DELETE'
-      });
-      if (!res.ok) {
+      const { error } = await supabase
+        .from('members')
+        .delete()
+        .eq('id', id);
+      
+      if (error) {
         alert('Failed to delete member');
         return;
       }
@@ -278,12 +276,14 @@ const Dashboard: React.FC = () => {
     }
   };
 
+  const bgUrl = `${process.env.PUBLIC_URL}/dashboard-bg.jpg`;
+
   return (
     <div className="dashboard-root">
       <aside className="dashboard-sidebar">
         <div className="profile-section">
           <img
-            src="/gym-icon.png"
+            src={`${process.env.PUBLIC_URL}/gym-icon.png`}
             alt="gym icon"
             className="profile-img"
             style={{ 
@@ -305,14 +305,7 @@ const Dashboard: React.FC = () => {
           <button className="nav-btn" onClick={handleLogout}>Logout</button>
         </nav>
       </aside>
-      <main
-        className="dashboard-main"
-        style={{
-          background: "url('/dashboard-bg.jpg') no-repeat center center fixed",
-          backgroundSize: "cover",
-          minHeight: "100vh"
-        }}
-      >
+      <main className="dashboard-main" style={{ backgroundImage: `linear-gradient(rgba(0,0,0,0.3), rgba(0,0,0,0.3)), url('${bgUrl}')`, backgroundRepeat: 'no-repeat', backgroundPosition: 'center center', backgroundAttachment: 'fixed', backgroundSize: 'cover', minHeight: '100vh' }}>
         <div className="dashboard-cards">
           <div className="dashboard-card joined" onClick={() => setShowAddModal(true)} style={{ cursor: 'pointer' }}>
             <div className="card-icon">👥</div>
@@ -345,7 +338,7 @@ const Dashboard: React.FC = () => {
         <AddMemberModal
           isOpen={showAddModal}
           onClose={() => setShowAddModal(false)}
-          onRegister={handleRegister}
+          onMemberAdded={handleRegister}
         />
         <MembersListModal
           isOpen={showMonthlyModal}
@@ -405,4 +398,4 @@ const Dashboard: React.FC = () => {
   );
 };
 
-export default Dashboard; 
+export default Dashboard;
